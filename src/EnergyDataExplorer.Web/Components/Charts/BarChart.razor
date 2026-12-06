@@ -8,6 +8,8 @@
     [Parameter, EditorRequired] public string ElementId { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyList<ChartDataset> Datasets { get; set; } = default!;
+    [Parameter] public bool Stacked { get; set; }
+    [Parameter] public string AxisTitle { get; set; } = "kWh";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -34,7 +36,8 @@
                 plugins = new { legend = new { position = "top" } },
                 scales = new
                 {
-                    y = new { title = new { display = true, text = "kWh" }, beginAtZero = true }
+                    x = new { stacked = Stacked },
+                    y = new { title = new { display = true, text = AxisTitle }, beginAtZero = true, stacked = Stacked }
                 }
             }
         };
@@ -50,5 +53,6 @@
         string Label,
         IReadOnlyList<object?> Data,
         string BackgroundColor = "rgba(54,162,235,0.7)",
-        string BorderColor = "#36a2eb");
+        string BorderColor = "#36a2eb",
+        string? Stack = null);
 }

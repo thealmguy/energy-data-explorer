@@ -76,13 +76,21 @@ to retrieve the configured account's charging history.
 - Select 1-366 complete UK calendar days; default is the previous 30 complete
   days. Ohme may provide less history. Hour/day/week/month/year rollups use UK
   reporting boundaries; hourly labels include offsets at DST changes.
+- Transport energy and cost charts use stacked bars. Whole-home import is
+  shown separately alongside the charging/non-EV energy stack to avoid
+  double-counting; EV/non-EV cost estimates share a stack.
 - Ohme HOUR summaries are converted from Wh to kWh. They do not establish
-  charging timing within the hour: energy is uniformly allocated to its two
-  half-hours for costing.
+  charging timing within the hour. Charging is compared with total hourly
+  import, not each half-hour separately. EV cost uses the average of the two
+  half-hour unit rates; actual import cost uses measured half-hour consumption.
+  Non-EV energy is hourly import minus charging, and estimated non-EV cost is
+  actual import cost minus estimated EV cost. Uneven import and changing rates
+  can produce negative residual non-EV cost estimates.
 - Charging is assumed to be grid-side home charging **without solar or a home
-  battery**. Unexpected solar energy, excess estimated charging, missing data
-  or incompatible intervals withhold the affected split, rather than clipping
-  it or forcing totals to agree.
+  battery**. Unexpected solar energy, reported charging exceeding total hourly
+  import, missing data or incompatible intervals withhold the affected split,
+  rather than clipping it or forcing totals to agree. Uneven half-hour import
+  alone does not withhold the split.
 - Omitted charging buckets are unknown, not zero. Every total indicates
   coverage; import, reported charging and valid split totals may cover
   different subsets. Null means unavailable, not zero cost.

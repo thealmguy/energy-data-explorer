@@ -10,7 +10,7 @@
 
 <PageTitle>Transport - Energy Data Explorer</PageTitle>
 <h2>Home electricity: house vs transport</h2>
-<p>Local-only Ohme history. Charging timing is estimated uniformly within each hour; no charger controls are exposed.</p>
+<p>Local-only Ohme history. Charging is compared with total hourly import; EV cost uses the average half-hour rate. No charger controls are exposed.</p>
 
 @if (_initialising)
 {
@@ -79,9 +79,9 @@ else
             <div class="alert alert-info">No hourly charging records were returned. This is unknown coverage, not zero charging.</div>
         }
         <h4>Energy (covered subsets)</h4>
-        <LineChart ElementId="transport-energy" Labels="@_labels" Datasets="@_energy" />
+        <BarChart ElementId="transport-energy" Labels="@_labels" Datasets="@_energy" Stacked="true" />
         <h4>Electricity cost estimates (covered subsets)</h4>
-        <LineChart ElementId="transport-cost" Labels="@_labels" Datasets="@_cost" AxisTitle="GBP" />
+        <BarChart ElementId="transport-cost" Labels="@_labels" Datasets="@_cost" AxisTitle="GBP" Stacked="true" />
         <div class="table-responsive mt-3">
             <table class="table">
                 <thead><tr><th>Period (UK)</th><th>Import kWh</th><th>Ohme kWh</th><th>Non-EV kWh</th>
@@ -110,8 +110,8 @@ else
     private string? _error;
     private TransportSummary? _summary;
     private IReadOnlyList<string> _labels = [];
-    private IReadOnlyList<LineChart.ChartDataset> _energy = [];
-    private IReadOnlyList<LineChart.ChartDataset> _cost = [];
+    private IReadOnlyList<BarChart.ChartDataset> _energy = [];
+    private IReadOnlyList<BarChart.ChartDataset> _cost = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -139,20 +139,20 @@ else
                 _range.Period, _lifetime.Token);
             _labels = _summary.Buckets.Select(b => Label(b.Start)).ToList();
             _energy = [
-                Dataset("Whole-home import", b => b.ImportKwh, "#36a2eb"),
-                Dataset("Reported Ohme charging", b => b.ChargingKwh, "#ff6384"),
-                Dataset("Attributed non-EV (compatible hours)", b => b.NonEvKwh, "#4bc0c0")];
+                Dataset("Whole-home import", b => b.ImportKwh, "#36a2eb", "import"),
+                Dataset("Reported Ohme charging", b => b.ChargingKwh, "#ff6384", "split"),
+                Dataset("Attributed non-EV (compatible hours)", b => b.NonEvKwh, "#4bc0c0", "split")];
             _cost = [
-                Dataset("EV estimate (valid split hours)", b => b.EvCostGbp, "#ff6384"),
-                Dataset("Non-EV estimate (same split hours)", b => b.NonEvCostGbp, "#4bc0c0")];
+                Dataset("EV estimate (valid split hours)", b => b.EvCostGbp, "#ff6384", "split"),
+                Dataset("Non-EV estimate (same split hours)", b => b.NonEvCostGbp, "#4bc0c0", "split")];
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex) { _error = $"Failed to load transport data: {ex.Message}"; }
         finally { _loading = false; }
     }
 
-    private LineChart.ChartDataset Dataset(string label, Func<TransportBucket, decimal?> value, string colour) =>
-        new(label, _summary!.Buckets.Select(b => (object?)value(b)).ToList(), colour, colour);
+    private BarChart.ChartDataset Dataset(string label, Func<TransportBucket, decimal?> value, string colour, string stack) =>
+        new(label, _summary!.Buckets.Select(b => (object?)value(b)).ToList(), colour, colour, stack);
 
     private static string Label(DateTimeOffset instant) =>
         TimeZoneInfo.ConvertTime(instant, TransportCalendar.UkTimeZone).ToString("dd MMM yyyy HH:mm zzz", CultureInfo.InvariantCulture);

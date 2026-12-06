@@ -10,6 +10,69 @@ public sealed class TransportAnalysisServiceTests
     private static readonly TransportAnalysisService Service = new();
 
     [Theory]
+    [InlineData(4278, 3042, 1236, false)]
+    [InlineData(4278, 3042, 1236, true)]
+    [InlineData(8307, 7021, 1286, false)]
+    [InlineData(4445, 3373, 1072, false)]
+    [InlineData(4000, 4000, 0, false)]
+    public void UnevenHalfHours_UseHourlyTotalsAndAverageRates(
+        int importWh, int chargingWh, int nonEvWh, bool reverse)
+    {
+        var import = importWh / 1000m;
+        var charge = chargingWh / 1000m;
+        var first = reverse ? import - 0.5m : 0.5m;
+        var second = import - first;
+        var pricing = new ElectricityPricing([
+            new(Start, Start.AddMinutes(30), 7),
+            new(Start.AddMinutes(30), Start.AddHours(1), 25)], [], []);
+
+        var result = Service.Analyse(Start, Start.AddHours(1), TransportPeriod.Hour,
+            Imports(Start, first, second),
+            [new(Start, Start.AddHours(1), charge, 0, "device")], pricing);
+
+        var bucket = Assert.Single(result.Buckets);
+        Assert.Equal(import, bucket.ImportKwh);
+        Assert.Equal(charge, bucket.ChargingKwh);
+        Assert.Equal(nonEvWh / 1000m, bucket.NonEvKwh);
+        Assert.Equal(bucket.ImportKwh, bucket.ChargingKwh + bucket.NonEvKwh);
+        Assert.Equal((first * 7 + second * 25) / 100m, bucket.ImportCostGbp);
+        Assert.Equal(charge * 16 / 100m, bucket.EvCostGbp);
+        Assert.Equal(bucket.ImportCostGbp - bucket.EvCostGbp, bucket.NonEvCostGbp);
+        Assert.Equal(1, bucket.ImportHours);
+        Assert.Equal(1, bucket.ChargingHours);
+        Assert.Equal(1, bucket.SplitHours);
+        Assert.Empty(bucket.Warnings);
+    }
+
+    [Fact]
+    public void DailyRollup_IncludesHourlyCompatibleSplitsButExcludesHourlyExcess()
+    {
+        var imports = Enumerable.Range(0, 3)
+            .SelectMany(hour => Imports(Start.AddHours(hour), 1m, 3m)).ToArray();
+        var charging = new[]
+        {
+            new ChargingBucket(Start, Start.AddHours(1), 3m, 0, "device"),
+            new ChargingBucket(Start.AddHours(1), Start.AddHours(2), 5m, 0, "device"),
+            new ChargingBucket(Start.AddHours(2), Start.AddHours(3), 1m, 0, "device")
+        };
+        var result = Service.Analyse(Start, Start.AddDays(1), TransportPeriod.Day,
+            imports, charging, new ElectricityPricing([new(Start, Start.AddDays(1), 10)], [], []));
+
+        var bucket = Assert.Single(result.Buckets);
+        Assert.Equal(12m, bucket.ImportKwh);
+        Assert.Equal(9m, bucket.ChargingKwh);
+        Assert.Equal(4m, bucket.NonEvKwh);
+        Assert.Equal(1.2m, bucket.ImportCostGbp);
+        Assert.Equal(0.4m, bucket.EvCostGbp);
+        Assert.Equal(0.4m, bucket.NonEvCostGbp);
+        Assert.Equal(2, bucket.SplitHours);
+        Assert.Equal(24, bucket.RequestedHours);
+        Assert.Equal(4m, result.Totals.NonEvKwh);
+        Assert.Equal(0.4m, result.Totals.EvCostGbp);
+        Assert.Equal(2, result.Totals.SplitHours);
+    }
+
+    [Theory]
     [InlineData(7, 25)]
     [InlineData(-7, 25)]
     public void MixedRates_ConserveEnergyAndCost_WithoutRoundingAllocation(int firstRate, int secondRate)
@@ -53,6 +116,14 @@ public sealed class TransportAnalysisServiceTests
         Assert.Null(result.Totals.NonEvCostGbp);
         Assert.Equal(0, result.Totals.SplitHours);
         Assert.NotEmpty(result.Buckets[0].Warnings);
+        if (scenario == "excess")
+        {
+            Assert.Equal(4m, result.Totals.ImportKwh);
+            Assert.Equal(5m, result.Totals.ChargingKwh);
+            Assert.Null(result.Totals.NonEvKwh);
+            Assert.Contains("Reported charging exceeds total hourly import; the split is unavailable.",
+                result.Buckets[0].Warnings);
+        }
     }
 
     [Fact]

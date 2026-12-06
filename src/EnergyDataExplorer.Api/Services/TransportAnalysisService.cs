@@ -41,9 +41,9 @@ public sealed class TransportAnalysisService : ITransportAnalysisService
             var validCharge = charge is { EnergyKwh: >= 0, SolarEnergyKwh: 0 };
             if (charge is not null && !validCharge)
                 warnings.Add("Charging is incompatible with the no-solar/no-battery grid assumption.");
-            var compatible = complete && validCharge && readings.All(r => charge!.EnergyKwh / 2 <= r.ConsumptionKwh);
+            var compatible = complete && validCharge && charge!.EnergyKwh <= import;
             if (complete && validCharge && !compatible)
-                warnings.Add("Uniform estimated charging exceeds import in a half-hour; the split is unavailable.");
+                warnings.Add("Reported charging exceeds total hourly import; the split is unavailable.");
             decimal? importCost = null;
             decimal? evCost = null;
             if (complete)
@@ -76,7 +76,8 @@ public sealed class TransportAnalysisService : ITransportAnalysisService
         }
         var overallWarnings = pricing.Warnings.Concat(new[]
         {
-            "EV timing is allocated uniformly within each reported Ohme hour; costs are estimates, not a bill.",
+            "Charging is compared with total hourly import. EV cost uses the average half-hour unit rate; import cost uses measured half-hour usage. Costs are estimates, not a bill.",
+            "Uneven import and changing rates can produce negative residual non-EV cost estimates; charging timing within the hour is unknown.",
             "Ohme account-wide totals are treated as home charging from a single charger; device IDs are not used to filter history.",
             "Charger energy is assumed to be grid-side home charging without solar or a home battery. Measurement semantics are not independently verified.",
             "Null values are unavailable. Totals include only their covered subsets; estimated splits require complete compatible data."
