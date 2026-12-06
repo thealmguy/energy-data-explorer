@@ -1,6 +1,10 @@
 # energy-data-explorer
 Things to help explore and analyse energy data from common APIs
 
+## Developer workflow
+
+Before starting development, ensure you have an up to date main branch. This repository uses trunk-based development, though short-lived branches may be used for low confidence, experimental work that is likely to be scrapped. For development, use a TDD-Mutant-Refactor approach wherever possible. Make small iterative and incremental changes. You can commit and push, but ensure all tests are green and build is error-free. There is currently no server-side CI or deployment (coming soon).
+
 ## Local Ohme transport view
 
 The optional **Transport** page compares reported home charging with whole-home
