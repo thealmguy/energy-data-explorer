@@ -4,6 +4,8 @@ namespace EnergyDataExplorer.Shared.Models;
 public sealed class AppSettings
 {
     public string OctopusApiKey { get; set; } = string.Empty;
+    public string OctopusAccountNumber { get; set; } = string.Empty;
+    public string OctopusPaymentMethod { get; set; } = "DIRECT_DEBIT";
     public string Postcode { get; set; } = string.Empty;
     public double Latitude { get; set; }
     public double Longitude { get; set; }

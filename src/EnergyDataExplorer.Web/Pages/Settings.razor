@@ -2,6 +2,7 @@
 @using EnergyDataExplorer.Shared.Models
 @using EnergyDataExplorer.Web.Services
 @using EnergyDataExplorer.Shared.State
+@using System.ComponentModel.DataAnnotations
 @inject AppSettingsState SettingsState
 @inject IEnergyApiClient ApiClient
 @inject NavigationManager Navigation
@@ -28,6 +29,55 @@
                    placeholder="Your Octopus Energy API key"
                    disabled="@IsReadOnly(_configApiKey)" />
         <ValidationMessage For="@(() => _form.OctopusApiKey)" />
+    </div>
+
+    <h4>Transport pricing (optional)</h4>
+    <div class="mb-3">
+        <label class="form-label">Octopus account number</label>
+        <InputText class="form-control" @bind-Value="_form.OctopusAccountNumber"
+                   disabled="@IsReadOnly(_configAccountNumber)" />
+        <small>Required for historical electricity tariffs on the Transport page.</small>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Electricity payment method</label>
+        <InputSelect class="form-select" @bind-Value="_form.OctopusPaymentMethod">
+            <option value="DIRECT_DEBIT">Direct debit</option>
+            <option value="NON_DIRECT_DEBIT">Non-direct debit</option>
+        </InputSelect>
+    </div>
+
+    <h4>Ohme charging (optional)</h4>
+    <p>
+        Enter all three credentials to connect or replace the local Ohme account.
+        Leave them blank to keep the current connection. Credentials are held only
+        in backend memory and are not loaded back into this form.
+        Authentication is checked when you load charging data.
+    </p>
+    <div class="mb-3">
+        <label for="ohme-email" class="form-label">Ohme email</label>
+        <InputText id="ohme-email" type="email" autocomplete="username" class="form-control"
+                   @bind-Value="_form.OhmeEmail" disabled="@(_saving || _form.DisconnectOhme)" />
+    </div>
+    <div class="mb-3">
+        <label for="ohme-password" class="form-label">Ohme password</label>
+        <InputText id="ohme-password" type="password" autocomplete="current-password" class="form-control"
+                   @bind-Value="_form.OhmePassword" disabled="@(_saving || _form.DisconnectOhme)" />
+    </div>
+    <div class="mb-3">
+        <label for="ohme-firebase-key" class="form-label">Ohme Firebase project key</label>
+        <InputText id="ohme-firebase-key" type="password" autocomplete="off" class="form-control"
+                   @bind-Value="_form.OhmeFirebaseApiKey" disabled="@(_saving || _form.DisconnectOhme)" />
+        <small>This is Ohme's Firebase project key used by ohmepy, not your Octopus API key.</small>
+    </div>
+    <div class="mb-3">
+        <label for="ohme-device" class="form-label">Ohme device ID (currently ignored)</label>
+        <InputText id="ohme-device" class="form-control" @bind-Value="_form.OhmeDeviceId"
+                   disabled="@(_saving || _form.DisconnectOhme)" />
+        <small>Transport currently uses account-wide totals, assuming the account contains only your home charger.</small>
+    </div>
+    <div class="form-check mb-3">
+        <InputCheckbox id="ohme-disconnect" class="form-check-input" @bind-Value="_form.DisconnectOhme" disabled="@_saving" />
+        <label for="ohme-disconnect" class="form-check-label">Disconnect Ohme and clear cached credentials/history when saving</label>
     </div>
 
     <h4>Location</h4>
@@ -94,7 +144,7 @@
         <div class="alert alert-danger">@_saveError</div>
     }
 
-    <button type="submit" class="btn btn-primary">Save Settings</button>
+    <button type="submit" class="btn btn-primary" disabled="@_saving">@(_saving ? "Saving..." : "Save Settings")</button>
 </EditForm>
 
 @code {
@@ -102,10 +152,12 @@
     private bool _lookingUpPostcode;
     private string? _geocodeError;
     private string? _saveError;
+    private bool _saving;
 
     // Tracks which field values were pre-loaded from server config (used for readonly checks).
     private bool _fromConfig;
     private string _configApiKey = string.Empty;
+    private string _configAccountNumber = string.Empty;
     private string _configPostcode = string.Empty;
     private string _configElectricityMpan = string.Empty;
     private string _configElectricitySerial = string.Empty;
@@ -120,6 +172,7 @@
         if (_fromConfig)
         {
             _configApiKey           = current.OctopusApiKey;
+            _configAccountNumber    = current.OctopusAccountNumber;
             _configPostcode         = current.Postcode;
             _configElectricityMpan  = current.ElectricityMeter?.MeterPointReference ?? string.Empty;
             _configElectricitySerial = current.ElectricityMeter?.SerialNumber ?? string.Empty;
@@ -128,6 +181,8 @@
         }
 
         _form.OctopusApiKey      = current.OctopusApiKey;
+        _form.OctopusAccountNumber = current.OctopusAccountNumber;
+        _form.OctopusPaymentMethod = current.OctopusPaymentMethod;
         _form.Postcode           = current.Postcode;
         _form.Latitude           = current.Latitude;
         _form.Longitude          = current.Longitude;
@@ -163,8 +218,9 @@
         }
     }
 
-    private void HandleValidSubmit()
+    private async Task HandleValidSubmit()
     {
+        if (_saving) return;
         _saveError = null;
 
         if (_form.Latitude == 0 || _form.Longitude == 0)
@@ -179,9 +235,29 @@
             return;
         }
 
+        ConfigureOhmeRequest? ohmeRequest = null;
+        if (!_form.DisconnectOhme && new[] { _form.OhmeEmail, _form.OhmePassword, _form.OhmeFirebaseApiKey, _form.OhmeDeviceId }
+            .Any(value => !string.IsNullOrEmpty(value)))
+        {
+            ohmeRequest = new ConfigureOhmeRequest
+            {
+                Email = _form.OhmeEmail, Password = _form.OhmePassword,
+                FirebaseApiKey = _form.OhmeFirebaseApiKey,
+                DeviceId = string.IsNullOrWhiteSpace(_form.OhmeDeviceId) ? null : _form.OhmeDeviceId
+            };
+            var validation = new List<ValidationResult>();
+            if (!Validator.TryValidateObject(ohmeRequest, new ValidationContext(ohmeRequest), validation, true))
+            {
+                _saveError = "Enter a valid Ohme email, password and Firebase project key together, or leave all Ohme fields blank.";
+                return;
+            }
+        }
+
         var settings = new AppSettings
         {
             OctopusApiKey    = _form.OctopusApiKey,
+            OctopusAccountNumber = _form.OctopusAccountNumber,
+            OctopusPaymentMethod = _form.OctopusPaymentMethod,
             Postcode         = _form.Postcode,
             Latitude         = _form.Latitude,
             Longitude        = _form.Longitude,
@@ -195,13 +271,27 @@
             IsFromServerConfig = _fromConfig
         };
 
-        SettingsState.Update(settings);
-        Navigation.NavigateTo("/");
+        _saving = true;
+        try
+        {
+            if (_form.DisconnectOhme) await ApiClient.DisconnectOhmeAsync();
+            else if (ohmeRequest is not null) await ApiClient.ConfigureOhmeAsync(ohmeRequest);
+            _form.OhmeEmail = _form.OhmePassword = _form.OhmeFirebaseApiKey = _form.OhmeDeviceId = string.Empty;
+            SettingsState.Update(settings);
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            _saveError = $"Could not save Ohme configuration: {ex.Message}";
+        }
+        finally { _saving = false; }
     }
 
     private sealed class SettingsForm
     {
         public string OctopusApiKey { get; set; } = string.Empty;
+        public string OctopusAccountNumber { get; set; } = string.Empty;
+        public string OctopusPaymentMethod { get; set; } = "DIRECT_DEBIT";
         public string Postcode { get; set; } = string.Empty;
         public double Latitude { get; set; }
         public double Longitude { get; set; }
@@ -209,5 +299,10 @@
         public string ElectricitySerial { get; set; } = string.Empty;
         public string GasMprn { get; set; } = string.Empty;
         public string GasSerial { get; set; } = string.Empty;
+        public string OhmeEmail { get; set; } = string.Empty;
+        public string OhmePassword { get; set; } = string.Empty;
+        public string OhmeFirebaseApiKey { get; set; } = string.Empty;
+        public string OhmeDeviceId { get; set; } = string.Empty;
+        public bool DisconnectOhme { get; set; }
     }
 }

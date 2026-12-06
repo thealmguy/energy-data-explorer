@@ -52,7 +52,7 @@ public sealed class EnergyControllerIntegrationTests : IClassFixture<WebApplicat
             "test-key", "mpan", "serial", "", "",
             ComparisonPeriod.Year, periodA, periodB, FuelType.Electricity);
 
-        var response = await client.PostAsJsonAsync("/api/energy/comparison", request);
+        var response = await client.PostAsJsonAsync("/api/energy/comparison", request, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

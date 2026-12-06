@@ -1,0 +1,45 @@
+@baseUrl = https://localhost:7071
+
+### Requires a loopback Development instance with Ohme enabled
+GET {{baseUrl}}/api/transport/status
+
+### Set local runtime credentials (204); credentials are not returned
+PUT {{baseUrl}}/api/transport/configuration
+Content-Type: application/json
+
+{
+  "email": "<your-ohme-email>",
+  "password": "<your-ohme-password>",
+  "firebaseApiKey": "<ohme-firebase-project-key>"
+}
+
+### Disconnect and clear runtime tokens/history (204)
+DELETE {{baseUrl}}/api/transport/configuration
+
+### Replace placeholders locally; never commit credentials
+POST {{baseUrl}}/api/transport/summary
+Content-Type: application/json
+
+{
+  "octopusApiKey": "<your-api-key>",
+  "octopusAccountNumber": "<your-account-number>",
+  "electricityMpan": "<your-import-mpan>",
+  "electricitySerial": "<your-meter-serial>",
+  "paymentMethod": "DIRECT_DEBIT",
+  "from": "2024-01-01T00:00:00Z",
+  "to": "2024-01-02T00:00:00Z",
+  "period": "Day"
+}
+
+### Invalid range: expected 400 when integration is configured
+POST {{baseUrl}}/api/transport/summary
+Content-Type: application/json
+
+{
+  "octopusApiKey": "<your-api-key>",
+  "octopusAccountNumber": "<your-account-number>",
+  "electricityMpan": "<your-import-mpan>",
+  "electricitySerial": "<your-meter-serial>",
+  "from": "2024-01-01T00:00:00Z",
+  "to": "2024-01-01T00:00:00Z"
+}

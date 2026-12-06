@@ -70,7 +70,10 @@ public static class Extensions
                     )
                     // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
                     //.AddGrpcClientInstrumentation()
-                    .AddHttpClientInstrumentation();
+                    .AddHttpClientInstrumentation(options =>
+                        options.FilterHttpRequestMessage = request =>
+                            !request.Options.TryGetValue(new HttpRequestOptionsKey<bool>("EnergyDataExplorer.PrivateRequest"), out var isPrivate)
+                            || !isPrivate);
             });
 
         builder.AddOpenTelemetryExporters();

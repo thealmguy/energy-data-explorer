@@ -8,6 +8,7 @@
     [Parameter, EditorRequired] public string ElementId { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyList<ChartDataset> Datasets { get; set; } = default!;
+    [Parameter] public string AxisTitle { get; set; } = "kWh";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -34,7 +35,7 @@
                 interaction = new { mode = "index", intersect = false },
                 scales = new
                 {
-                    y = new { title = new { display = true, text = "kWh" } }
+                    y = new { title = new { display = true, text = AxisTitle } }
                 }
             }
         };

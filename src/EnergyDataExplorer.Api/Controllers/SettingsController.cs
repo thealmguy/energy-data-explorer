@@ -48,6 +48,8 @@ public sealed class SettingsController(
         var settings = new AppSettings
         {
             OctopusApiKey    = apiKey,
+            OctopusAccountNumber = section["OctopusAccountNumber"] ?? string.Empty,
+            OctopusPaymentMethod = section["OctopusPaymentMethod"] ?? "DIRECT_DEBIT",
             Postcode         = postcode,
             Latitude         = latitude,
             Longitude        = longitude,

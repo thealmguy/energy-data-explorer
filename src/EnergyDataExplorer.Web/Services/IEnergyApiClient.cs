@@ -5,6 +5,15 @@ namespace EnergyDataExplorer.Web.Services;
 
 public interface IEnergyApiClient
 {
+    Task ConfigureOhmeAsync(ConfigureOhmeRequest request, CancellationToken cancellationToken = default);
+    Task DisconnectOhmeAsync(CancellationToken cancellationToken = default);
+
+    Task<TransportStatus> GetTransportStatusAsync(CancellationToken cancellationToken = default);
+
+    Task<TransportSummary> GetTransportSummaryAsync(
+        DateTimeOffset from, DateTimeOffset to, TransportPeriod period,
+        CancellationToken cancellationToken = default);
+
     Task<AppSettings?> GetServerSettingsAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<EnergyReading>> GetConsumptionAsync(

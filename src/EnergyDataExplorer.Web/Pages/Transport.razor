@@ -1,0 +1,170 @@
+@page "/transport"
+@using System.Globalization
+@using EnergyDataExplorer.Shared.Models
+@using EnergyDataExplorer.Shared.State
+@using EnergyDataExplorer.Web.Services
+@using EnergyDataExplorer.Web.Components.Charts
+@inject IEnergyApiClient ApiClient
+@inject AppSettingsState SettingsState
+@implements IDisposable
+
+<PageTitle>Transport - Energy Data Explorer</PageTitle>
+<h2>Home electricity: house vs transport</h2>
+<p>Local-only Ohme history. Charging timing is estimated uniformly within each hour; no charger controls are exposed.</p>
+
+@if (_initialising)
+{
+    <p role="status">Checking local charging configuration...</p>
+}
+else if (!_configured)
+{
+    <div class="alert alert-info">
+        @(_error ?? "Ohme is not configured on this local Development instance.")
+        Connect your Ohme account in <a href="settings">Settings</a>.
+    </div>
+}
+else if (SettingsState.Current.ElectricityMeter is null || string.IsNullOrWhiteSpace(SettingsState.Current.OctopusAccountNumber))
+{
+    <div class="alert alert-info">Add your electricity meter and Octopus account number in <a href="settings">Settings</a>.</div>
+}
+else
+{
+    <EditForm Model="@_range" OnValidSubmit="LoadAsync">
+        <div class="row g-3 mb-3">
+            <div class="col">
+                <label for="transport-from" class="form-label">First day (UK)</label>
+                <InputDate id="transport-from" class="form-control" @bind-Value="_range.From" />
+            </div>
+            <div class="col">
+                <label for="transport-to" class="form-label">End date (exclusive, UK)</label>
+                <InputDate id="transport-to" class="form-control" @bind-Value="_range.To" />
+            </div>
+            <div class="col">
+                <label for="transport-period" class="form-label">Rollup</label>
+                <InputSelect id="transport-period" class="form-select" @bind-Value="_range.Period">
+                    @foreach (var period in Enum.GetValues<TransportPeriod>())
+                    {
+                        <option value="@period">@period</option>
+                    }
+                </InputSelect>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary mb-3" disabled="@_loading">Load transport data</button>
+        <small class="ms-2">1-366 complete days; available Ohme history may be shorter.</small>
+    </EditForm>
+    @if (_loading) { <p role="status">Loading history and historical prices...</p> }
+    @if (_error is not null) { <div class="alert alert-danger" role="alert">@_error</div> }
+    @if (_summary is not null)
+    {
+        <div class="alert alert-warning">
+            <ul class="mb-0">
+                @foreach (var warning in _summary.Warnings) { <li>@warning</li> }
+            </ul>
+        </div>
+        <p>
+            Import coverage: @_summary.Totals.ImportHours / @_summary.Totals.RequestedHours hours.
+            Charging coverage: @_summary.Totals.ChargingHours / @_summary.Totals.RequestedHours hours.
+            Priced split: @_summary.Totals.SplitHours / @_summary.Totals.RequestedHours hours.
+            Costs and energy totals may cover different subsets; see each row.
+        </p>
+        <div class="row mb-3">
+            <div class="col"><h5>EV estimate (valid split hours)</h5><strong>@Money(_summary.Totals.EvCostGbp)</strong></div>
+            <div class="col"><h5>Non-EV estimate (same split hours)</h5><strong>@Money(_summary.Totals.NonEvCostGbp)</strong></div>
+            <div class="col"><h5>Import energy cost (priced data)</h5><strong>@Money(_summary.Totals.ImportCostGbp)</strong></div>
+            <div class="col"><h5>Standing charge</h5><strong>@Money(_summary.StandingChargeGbp)</strong>
+                <p>@_summary.StandingChargeDays / @_summary.RequestedDays days</p></div>
+        </div>
+        @if (_summary.Totals.ChargingHours == 0)
+        {
+            <div class="alert alert-info">No hourly charging records were returned. This is unknown coverage, not zero charging.</div>
+        }
+        <h4>Energy (covered subsets)</h4>
+        <LineChart ElementId="transport-energy" Labels="@_labels" Datasets="@_energy" />
+        <h4>Electricity cost estimates (covered subsets)</h4>
+        <LineChart ElementId="transport-cost" Labels="@_labels" Datasets="@_cost" AxisTitle="GBP" />
+        <div class="table-responsive mt-3">
+            <table class="table">
+                <thead><tr><th>Period (UK)</th><th>Import kWh</th><th>Ohme kWh</th><th>Non-EV kWh</th>
+                    <th>EV estimate</th><th>Non-EV estimate</th><th>Split hours</th><th>Data warnings</th></tr></thead>
+                <tbody>
+                    @foreach (var bucket in _summary.Buckets)
+                    {
+                        <tr><td>@Label(bucket.Start)</td><td>@Energy(bucket.ImportKwh)</td>
+                            <td>@Energy(bucket.ChargingKwh)</td><td>@Energy(bucket.NonEvKwh)</td>
+                            <td>@Money(bucket.EvCostGbp)</td><td>@Money(bucket.NonEvCostGbp)</td>
+                            <td>@bucket.SplitHours / @bucket.RequestedHours</td>
+                            <td>@string.Join(" ", bucket.Warnings)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private readonly DateRange _range = new();
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _initialising = true;
+    private bool _configured;
+    private bool _loading;
+    private string? _error;
+    private TransportSummary? _summary;
+    private IReadOnlyList<string> _labels = [];
+    private IReadOnlyList<LineChart.ChartDataset> _energy = [];
+    private IReadOnlyList<LineChart.ChartDataset> _cost = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _configured = (await ApiClient.GetTransportStatusAsync(_lifetime.Token)).Configured; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception ex) { _error = $"Transport unavailable: {ex.Message}"; }
+        finally { _initialising = false; }
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var days = _range.To.DayNumber - _range.From.DayNumber;
+        if (days is < 1 or > 366 || _range.To > TransportCalendar.LocalDate(DateTimeOffset.UtcNow))
+        {
+            _error = "Choose 1 to 366 complete UK days, ending no later than today.";
+            return;
+        }
+        _loading = true;
+        _summary = null;
+        try
+        {
+            _summary = await ApiClient.GetTransportSummaryAsync(
+                TransportCalendar.LocalMidnight(_range.From), TransportCalendar.LocalMidnight(_range.To),
+                _range.Period, _lifetime.Token);
+            _labels = _summary.Buckets.Select(b => Label(b.Start)).ToList();
+            _energy = [
+                Dataset("Whole-home import", b => b.ImportKwh, "#36a2eb"),
+                Dataset("Reported Ohme charging", b => b.ChargingKwh, "#ff6384"),
+                Dataset("Attributed non-EV (compatible hours)", b => b.NonEvKwh, "#4bc0c0")];
+            _cost = [
+                Dataset("EV estimate (valid split hours)", b => b.EvCostGbp, "#ff6384"),
+                Dataset("Non-EV estimate (same split hours)", b => b.NonEvCostGbp, "#4bc0c0")];
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception ex) { _error = $"Failed to load transport data: {ex.Message}"; }
+        finally { _loading = false; }
+    }
+
+    private LineChart.ChartDataset Dataset(string label, Func<TransportBucket, decimal?> value, string colour) =>
+        new(label, _summary!.Buckets.Select(b => (object?)value(b)).ToList(), colour, colour);
+
+    private static string Label(DateTimeOffset instant) =>
+        TimeZoneInfo.ConvertTime(instant, TransportCalendar.UkTimeZone).ToString("dd MMM yyyy HH:mm zzz", CultureInfo.InvariantCulture);
+    private static string Money(decimal? value) => value?.ToString("C2", CultureInfo.GetCultureInfo("en-GB")) ?? "Unavailable";
+    private static string Energy(decimal? value) => value?.ToString("F3", CultureInfo.InvariantCulture) ?? "Unavailable";
+
+    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+
+    private sealed class DateRange
+    {
+        public DateOnly To { get; set; } = TransportCalendar.LocalDate(DateTimeOffset.UtcNow);
+        public DateOnly From { get; set; } = TransportCalendar.LocalDate(DateTimeOffset.UtcNow).AddDays(-30);
+        public TransportPeriod Period { get; set; } = TransportPeriod.Day;
+    }
+}

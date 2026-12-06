@@ -23,7 +23,7 @@ public sealed class GeocodeServiceTests
         var factory = new MockHttpClientFactory(client);
         var sut = new GeocodeService(factory);
 
-        var (lat, lon) = await sut.ResolvePostcodeAsync("SW1A 1AA");
+        var (lat, lon) = await sut.ResolvePostcodeAsync("SW1A 1AA", TestContext.Current.CancellationToken);
 
         Assert.Equal(51.5074, lat, precision: 4);
         Assert.Equal(-0.1278, lon, precision: 4);
@@ -38,7 +38,7 @@ public sealed class GeocodeServiceTests
         var sut = new GeocodeService(factory);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            sut.ResolvePostcodeAsync("INVALID"));
+            sut.ResolvePostcodeAsync("INVALID", TestContext.Current.CancellationToken));
     }
 }
 

@@ -7,6 +7,58 @@ namespace EnergyDataExplorer.Web.Services;
 
 public sealed class EnergyApiClient(HttpClient httpClient, AppSettingsState settingsState) : IEnergyApiClient
 {
+    public async Task ConfigureOhmeAsync(ConfigureOhmeRequest request, CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.PutAsJsonAsync("api/transport/configuration", request, cancellationToken);
+        await CheckTransportResponseAsync(response, cancellationToken);
+    }
+
+    public async Task DisconnectOhmeAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.DeleteAsync("api/transport/configuration", cancellationToken);
+        await CheckTransportResponseAsync(response, cancellationToken);
+    }
+
+    public async Task<TransportStatus> GetTransportStatusAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await httpClient.GetAsync("api/transport/status", cancellationToken);
+        await CheckTransportResponseAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<TransportStatus>(cancellationToken)
+            ?? throw new InvalidOperationException("The Transport status response was empty.");
+    }
+
+    public async Task<TransportSummary> GetTransportSummaryAsync(
+        DateTimeOffset from, DateTimeOffset to, TransportPeriod period, CancellationToken cancellationToken = default)
+    {
+        var settings = settingsState.Current;
+        var request = new
+        {
+            settings.OctopusApiKey,
+            settings.OctopusAccountNumber,
+            ElectricityMpan = settings.ElectricityMeter?.MeterPointReference,
+            ElectricitySerial = settings.ElectricityMeter?.SerialNumber,
+            PaymentMethod = settings.OctopusPaymentMethod,
+            From = from, To = to, Period = period
+        };
+        using var response = await httpClient.PostAsJsonAsync("api/transport/summary", request, cancellationToken);
+        await CheckTransportResponseAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<TransportSummary>(cancellationToken)
+            ?? throw new InvalidOperationException("The Transport summary response was empty.");
+    }
+
+    private static async Task CheckTransportResponseAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.IsSuccessStatusCode) return;
+        if (response.Content.Headers.ContentType?.MediaType == "application/problem+json")
+        {
+            var problem = await response.Content.ReadFromJsonAsync<TransportProblem>(ct);
+            throw new InvalidOperationException(problem?.Title ?? "The Transport request failed.");
+        }
+        throw new InvalidOperationException($"The Transport request failed (HTTP {(int)response.StatusCode}).");
+    }
+
+    private sealed record TransportProblem(string? Title);
+
     public async Task<AppSettings?> GetServerSettingsAsync(CancellationToken cancellationToken = default)
     {
         try

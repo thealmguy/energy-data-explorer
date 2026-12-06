@@ -1,4 +1,5 @@
 using EnergyDataExplorer.Api.Services;
+using Microsoft.Extensions.Http.Resilience;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -25,6 +26,21 @@ builder.Services.AddCors(options =>
 builder.Services.AddHttpClient("octopus");
 builder.Services.AddHttpClient("openmeteo");
 builder.Services.AddHttpClient("postcodes");
+foreach (var name in new[] { "ohme", "ohme-auth", "octopus-tariffs", "transport-import" })
+{
+#pragma warning disable EXTEXP0001 // Remove inherited retries, especially for identity/token POSTs.
+    builder.Services.AddHttpClient(name, client => client.Timeout = TimeSpan.FromSeconds(30))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+        .RemoveAllLoggers()
+        .RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
+}
+
+builder.Services.Configure<OhmeOptions>(builder.Configuration.GetSection("Ohme"));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IOhmeChargingService, OhmeChargingService>();
+builder.Services.AddScoped<IOctopusTariffService, OctopusTariffService>();
+builder.Services.AddScoped<ITransportAnalysisService, TransportAnalysisService>();
 
 builder.Services.AddScoped<IOctopusEnergyService, OctopusEnergyService>();
 builder.Services.AddScoped<IWeatherService, WeatherService>();
